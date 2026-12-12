@@ -1,23 +1,25 @@
-// suryagate: gerbang "suryaperif" untuk SSH (akun server bawaan SuryaTunnel).
+// suryagate: gerbang "alwachek" untuk SSH (akun server bawaan SuryaTunnel).
 //
 // Letaknya di depan SSH. Baris pertama koneksi (ident klien SSH) dibaca. Kalau membawa bukti
-// suryaperif yang sah (timestamp 8 + nonce 16 + tanda tangan Ed25519 64 byte, ditulis hex,
-// ditandatangani private key app SuryaTunnel), koneksi diteruskan ke SSH KHUSUS akun bawaan
+// alwachek yang sah (timestamp 8 + nonce 16 + tanda tangan Ed25519 64 byte, ditulis hex,
+// ditandatangani private key alwachek di app SuryaTunnel), koneksi diteruskan ke SSH KHUSUS akun bawaan
 // (-proof-upstream, hanya group stbuiltin). Selain itu diteruskan ke SSH biasa (-default-upstream)
 // yang MENOLAK akun bawaan, jadi pelanggan lain tidak terganggu.
 //
-// Public key (64 hex) dibaca dari -pubkey-file, sama dengan SURYAPERIF_PUBKEY server SlowDNS.
-// Hanya library standar Go.
+// alwachek TERPISAH dari suryaperif SlowDNS: pasangan kunci sendiri (buat dengan `suryagate genkey`).
+// Public key (64 hex) dibaca dari -pubkey-file. Hanya library standar Go.
 package main
 
 import (
 	"bufio"
 	"crypto/ed25519"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
 	"flag"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -28,14 +30,14 @@ import (
 )
 
 const (
-	identPrefix = "SSH-2.0-SuryaTunnel stp1:"
+	identPrefix = "SSH-2.0-SuryaTunnel alw1:"
 	payloadLen  = 8 + 16 + 64
 	maxSkew     = 120 * time.Second
 )
 
-// sshProofContext harus sama dengan sshProofContext() di go/suryacore/sshproof.go (app).
-func sshProofContext() []byte {
-	h := sha256.Sum256([]byte("surya-ssh-gate-v1"))
+// alwachekContext harus sama dengan alwachekContext() di go/suryacore/alwachek.go (app).
+func alwachekContext() []byte {
+	h := sha256.Sum256([]byte("alwachek-v1"))
 	return h[:]
 }
 
@@ -105,7 +107,7 @@ func (g *gate) verifyIdent(line string) error {
 	if err != nil {
 		return errors.New("bukti bukan hex")
 	}
-	return g.v.verify(payload, sshProofContext())
+	return g.v.verify(payload, alwachekContext())
 }
 
 func (g *gate) handle(c net.Conn) {
@@ -175,7 +177,21 @@ func loadVerifier(pubFile string) (*verifier, error) {
 	return newVerifier(pub)
 }
 
+// genkey membuat pasangan kunci alwachek baru: private (128 hex, untuk secret ALWACHEK_PRIVKEY
+// di repo aplikasi) dan public (64 hex, untuk /etc/suryagate/app.pub).
+func genkey() {
+	pub, priv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		log.Fatalf("suryagate: %v", err)
+	}
+	fmt.Printf("PRIVATE=%s\nPUBLIC=%s\n", hex.EncodeToString(priv), hex.EncodeToString(pub))
+}
+
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == "genkey" {
+		genkey()
+		return
+	}
 	listen := flag.String("listen", "127.0.0.1:2200", "alamat yang didengarkan gerbang")
 	defaultUp := flag.String("default-upstream", "127.0.0.1:22", "SSH biasa (menolak akun bawaan)")
 	proofUp := flag.String("proof-upstream", "127.0.0.1:2290", "SSH khusus akun bawaan (hanya group stbuiltin)")

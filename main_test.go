@@ -32,7 +32,7 @@ func TestVerifyIdent(t *testing.T) {
 	}
 	g := &gate{v: v}
 
-	line := identPrefix + hex.EncodeToString(sign(t, priv, sshProofContext(), time.Now())) + "\r\n"
+	line := identPrefix + hex.EncodeToString(sign(t, priv, alwachekContext(), time.Now())) + "\r\n"
 	if err := g.verifyIdent(line); err != nil {
 		t.Fatalf("bukti sah ditolak: %v", err)
 	}
@@ -46,12 +46,12 @@ func TestVerifyIdent(t *testing.T) {
 	if err := g.verifyIdent(other); err == nil {
 		t.Fatal("konteks lain harus ditolak")
 	}
-	old := identPrefix + hex.EncodeToString(sign(t, priv, sshProofContext(), time.Now().Add(-10*time.Minute)))
+	old := identPrefix + hex.EncodeToString(sign(t, priv, alwachekContext(), time.Now().Add(-10*time.Minute)))
 	if err := g.verifyIdent(old); err == nil {
 		t.Fatal("timestamp kedaluwarsa harus ditolak")
 	}
 	_, other2, _ := ed25519.GenerateKey(rand.Reader)
-	forged := identPrefix + hex.EncodeToString(sign(t, other2, sshProofContext(), time.Now()))
+	forged := identPrefix + hex.EncodeToString(sign(t, other2, alwachekContext(), time.Now()))
 	if err := g.verifyIdent(forged); err == nil {
 		t.Fatal("kunci lain harus ditolak")
 	}
