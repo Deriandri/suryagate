@@ -1,0 +1,32 @@
+name: release
+# Membangun biner suryagate dan mempublikasikannya sebagai Release "latest".
+# Autoscript mengunduh dari: https://github.com/<user>/<repo>/releases/latest/download/suryagate
+on:
+  push:
+    branches: [main]
+    paths: ["**.go", "go.mod", ".github/workflows/release.yml"]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.22"
+      - name: Vet + test + build
+        run: |
+          go vet ./...
+          go test ./...
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -ldflags="-s -w" -o suryagate .
+          sha256sum suryagate > suryagate.sha256
+      - name: Publish release latest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release delete latest --yes --cleanup-tag || true
+          gh release create latest suryagate suryagate.sha256 \
+            --title "suryagate latest" \
+            --notes "Biner suryagate (linux amd64). Dibangun dari commit ${GITHUB_SHA::7}."
