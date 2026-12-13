@@ -133,7 +133,20 @@ func (g *gate) handle(c net.Conn) {
 	_ = c.SetReadDeadline(time.Now().Add(g.firstWait))
 	// Klien SSH biasanya langsung mengirim ident. Kalau tidak ada data sampai batas waktu
 	// (klien yang menunggu banner server dulu), tetap diteruskan ke SSH biasa.
-	line, rerr := br.ReadSlice('\n')
+	// Klien gaya payload/injector bisa mengirim baris pembuka sebelum ident ("HTTP/1.0 200 ..." + baris
+	// kosong). Baris itu dilewati (maks 4) supaya ident tetap terbaca sebagai baris pertama.
+	var pre []byte
+	var line []byte
+	var rerr error
+	for i := 0; ; i++ {
+		line, rerr = br.ReadSlice('\n')
+		t := strings.TrimSpace(string(line))
+		if rerr == nil && i < 4 && (t == "" || strings.HasPrefix(t, "HTTP/")) {
+			pre = append(pre, line...)
+			continue
+		}
+		break
+	}
 	_ = c.SetReadDeadline(time.Time{})
 	first := append([]byte(nil), line...)
 
@@ -160,6 +173,13 @@ func (g *gate) handle(c net.Conn) {
 		return
 	}
 	defer u.Close()
+	// Bukti sah -> sshd bawaan menolak baris non-"SSH-" sebelum ident, jadi baris pembuka dibuang.
+	// Jalur biasa: diteruskan apa adanya (perilaku lama).
+	if verdict != "bawaan" && len(pre) > 0 {
+		if _, err := u.Write(pre); err != nil {
+			return
+		}
+	}
 	if len(first) > 0 {
 		if _, err := u.Write(first); err != nil {
 			return
