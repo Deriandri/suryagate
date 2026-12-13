@@ -95,6 +95,21 @@ type gate struct {
 	proofUp   string
 	firstWait time.Duration
 	quiet     bool
+	verbose   bool
+}
+
+// describeFirst meringkas baris pertama klien untuk log diagnosa (bukti tidak dicetak utuh).
+func describeFirst(b []byte) string {
+	if len(b) == 0 {
+		return "(kosong)"
+	}
+	if strings.HasPrefix(string(b), identPrefix) {
+		return fmt.Sprintf("alw1 len=%d", len(b))
+	}
+	if len(b) > 40 {
+		b = b[:40]
+	}
+	return fmt.Sprintf("%q", string(b))
 }
 
 // verifyIdent memeriksa satu baris ident klien. nil = bukti sah.
@@ -113,6 +128,7 @@ func (g *gate) verifyIdent(line string) error {
 func (g *gate) handle(c net.Conn) {
 	defer c.Close()
 
+	started := time.Now()
 	br := bufio.NewReaderSize(c, 1024)
 	_ = c.SetReadDeadline(time.Now().Add(g.firstWait))
 	// Klien SSH biasanya langsung mengirim ident. Kalau tidak ada data sampai batas waktu
@@ -132,6 +148,10 @@ func (g *gate) handle(c net.Conn) {
 		}
 	}
 
+	if g.verbose {
+		log.Printf("conn %s: first=%s err=%v waited=%v -> %s (%s)",
+			c.RemoteAddr(), describeFirst(first), rerr, time.Since(started).Round(time.Millisecond), verdict, upstream)
+	}
 	u, err := net.DialTimeout("tcp", upstream, 10*time.Second)
 	if err != nil {
 		if !g.quiet {
@@ -198,13 +218,14 @@ func main() {
 	pubFile := flag.String("pubkey-file", "/etc/suryagate/app.pub", "file berisi public key app (64 hex)")
 	wait := flag.Duration("first-wait", 3*time.Second, "batas tunggu ident klien sebelum diteruskan ke SSH biasa")
 	quiet := flag.Bool("quiet", false, "kurangi log")
+	verbose := flag.Bool("verbose", false, "log tiap koneksi (diagnosa): baris pertama, lama tunggu, tujuan")
 	flag.Parse()
 
 	v, err := loadVerifier(*pubFile)
 	if err != nil {
 		log.Fatalf("suryagate: %v", err)
 	}
-	g := &gate{v: v, defaultUp: *defaultUp, proofUp: *proofUp, firstWait: *wait, quiet: *quiet}
+	g := &gate{v: v, defaultUp: *defaultUp, proofUp: *proofUp, firstWait: *wait, quiet: *quiet, verbose: *verbose}
 
 	ln, err := net.Listen("tcp", *listen)
 	if err != nil {
